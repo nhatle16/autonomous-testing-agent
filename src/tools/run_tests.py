@@ -1,5 +1,8 @@
+import contextlib
+from dbm import error
 import subprocess
 import tempfile
+from unittest import result
 import uuid
 
 from pathlib import Path
@@ -35,7 +38,18 @@ def _write_tests(workdir: str, source: str, test_code: str) -> None:
     Path(workdir, "test_target.py").write_text(test_code, encoding="utf-8")
 
 
-def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess:
+def _sandbox_error(result: subprocess.CompletedProcess) -> str | None:
+    """Say why pytest has no usable result, or None if it does."""
+    if result.returncode == 137:
+        return "The tests were killed, probably for using more than 256 MB of memory"
+    # A stopped Docker daemon also exits with 1, like failing tests, but prints nothing on stdout
+    if result.returncode not in (0, 1, 2, 5) or not result.stdout.strip():
+        reason = (result.stderr or result.stdout).strip()[-500:] or "no pytest output"
+        return f"Sandbox failed (exit {result.returncode}): {reason}"
+    return None
+
+
+def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess | dict[str, str]:
     """Run the test draft against the code under test."""
     # Use a unique name for the container each run, so that we can kill it if it times out
     name = f"pytest-sandbox-{uuid.uuid4().hex[:8]}"
@@ -47,9 +61,15 @@ def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess:
                 check=False, capture_output=True,
                 encoding="utf-8", errors="replace",timeout=TIMEOUT
             )
+        except FileNotFoundError:
+            return {"error": "Docker is not installed"}
         except subprocess.TimeoutExpired:
-            # The timeout only stops the docker CLI, not the container itself. Kill the container if it is still running.
-            subprocess.run(
-                ["docker", "kill", name], check=False, capture_output=True, timeout=10
-            )
-            raise       # pass the error on
+            # The timeout only stops the docker CLI, so kill the container too
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                subprocess.run(
+                    ["docker", "kill", name], check=False, capture_output=True, timeout=10
+                )
+            return {"error": f"The tests took longer than {TIMEOUT} seconds"}
+    
+    error = _sandbox_error(result)
+    return {"error": error} if error else result
