@@ -1,10 +1,7 @@
 import contextlib
-from dbm import error
 import subprocess
 import tempfile
-from unittest import result
 import uuid
-
 from pathlib import Path
 
 IMAGE = "sandbox-pytest"
@@ -56,7 +53,7 @@ def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess | 
     with tempfile.TemporaryDirectory() as workdir:
         _write_tests(workdir, source, test_code)        # write source and test code to workdir
         try:
-            return subprocess.run(
+            result = subprocess.run(
                 _docker_command(workdir=workdir, name=name),
                 check=False, capture_output=True,
                 encoding="utf-8", errors="replace",timeout=TIMEOUT
