@@ -1,3 +1,5 @@
+from pathlib import Path
+
 IMAGE = "sandbox-pytest"
 
 def _docker_command(workdir: str, name: str) -> list[str]:
@@ -15,3 +17,9 @@ def _docker_command(workdir: str, name: str) -> list[str]:
         IMAGE, "pytest", "-q", "-p", "no:cacheprovider",
         "-o", "asyncio_default_fixture_loop_scope=function",
     ]
+
+
+def _write_tests(workdir: str, source: str, test_code: str) -> None:
+    """Write the code under test and its test draft into workdir."""
+    Path(workdir, "target.py").write_text(source, encoding="utf-8")
+    Path(workdir, "test_target.py").write_text(test_code, encoding="utf-8")
