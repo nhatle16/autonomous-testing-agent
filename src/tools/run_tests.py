@@ -65,7 +65,7 @@ def _parse_result(result: subprocess.CompletedProcess) -> dict:
     }
 
 
-def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess | dict:
+def run_sandboxed(source: str, test_code: str) -> dict:
     """Run the test draft against the code under test. Returns the count and output, or {"error": ...}"""
     # Use a unique name for the container each run, so that we can kill it if it times out
     name = f"pytest-sandbox-{uuid.uuid4().hex[:8]}"
