@@ -1,4 +1,5 @@
 import contextlib
+import re
 import subprocess
 import tempfile
 import uuid
@@ -11,6 +12,8 @@ PYTEST = (
     " 2>&1 | tail -c 4000"
 )
 TIMEOUT = 30    # seconds
+SUMMARY = re.compile(r" in \d+\.\d+s")                  # find the summaries of the test results, e.g. " in 0.12s"
+COUNT = re.compile(r"(\d+) (passed|failed|error)")      # count how many tests passed, failed, or errored
 
 def _docker_command(workdir: str, name: str) -> list[str]:
     """Build the docker command that runs pytest on the files in the workdir"""
@@ -46,8 +49,24 @@ def _sandbox_error(result: subprocess.CompletedProcess) -> str | None:
     return None
 
 
-def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess | dict[str, str]:
-    """Run the test draft against the code under test."""
+def _parse_result(result: subprocess.CompletedProcess) -> dict:
+    """Turn a finished pytest run into its exit code, counts and output."""
+    output = result.stdout.strip()
+    last_line = output.splitlines()[-1]
+    if not SUMMARY.search(last_line):   # confirm that pytest finished
+        return {"error": f"The tests stopped before pytest finished: {output[-500:]}"}
+    counts = {word: int(number) for number, word in COUNT.findall(last_line)}
+    return {
+        "exit_code": result.returncode,
+        "passed": counts.get("passed", 0),
+        "failed": counts.get("failed", 0),
+        "errors": counts.get("error", 0),
+        "output": output,
+    }
+
+
+def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess | dict:
+    """Run the test draft against the code under test. Returns the count and output, or {"error": ...}"""
     # Use a unique name for the container each run, so that we can kill it if it times out
     name = f"pytest-sandbox-{uuid.uuid4().hex[:8]}"
     with tempfile.TemporaryDirectory() as workdir:
@@ -69,4 +88,4 @@ def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess | 
             return {"error": f"The tests took longer than {TIMEOUT} seconds"}
     
     error = _sandbox_error(result)
-    return {"error": error} if error else result
+    return {"error": error} if error else _parse_result(result)
