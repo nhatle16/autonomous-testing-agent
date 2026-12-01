@@ -1,6 +1,11 @@
 from pathlib import Path
 
 IMAGE = "sandbox-pytest"
+# Keep only the last 4000 characters of pytest output, to avoid filling up the logs with long tracebacks
+PYTEST = (
+    "pytest -q -p no:cacheprovider -o asynciio_default_fixture_loop_scope=function"
+    " 2>&1 | tail -c 4000"
+)
 
 def _docker_command(workdir: str, name: str) -> list[str]:
     """Build the docker command that runs pytest on the files in the workdir"""
@@ -14,8 +19,8 @@ def _docker_command(workdir: str, name: str) -> list[str]:
         "--read-only", "--tmpfs", "/tmp",                       # container's own filesystem is read-only, /tmp is writable
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",     # drop all capabilities, no new privileges
         "-v", f"{workdir}:/work:ro",                            # show the temporary workdir in the container at /work, read-only
-        IMAGE, "pytest", "-q", "-p", "no:cacheprovider",
-        "-o", "asyncio_default_fixture_loop_scope=function",
+        "--log-driver", "none",
+        IMAGE, "bash", "-o", "pipefail", "-c", PYTEST,
     ]
 
 
