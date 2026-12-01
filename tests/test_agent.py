@@ -68,5 +68,5 @@ def test_agent_stops_at_model_call_limit():
     result = agent.invoke({"messages": [HumanMessage(content="Write tests")]})
 
     tool_messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
-    assert len(tool_messages) == 4
+    assert len(tool_messages) == 6
     assert result["messages"][-1].text.startswith("Model call limits exceeded")

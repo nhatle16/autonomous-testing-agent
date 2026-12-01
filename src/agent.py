@@ -8,6 +8,7 @@ from langchain_core.messages import HumanMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from src.tools.read_source import read_input
+from src.tools.run_tests import run_tests
 
 SYSTEM_PROMPT="""\
 You are a test-drafting assistant. The user gives you Python code, either pasted as text \
@@ -71,7 +72,7 @@ def build_model(model=None):
     return ChatGoogleGenerativeAI(
         model=model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         temperature=0.15,
-        max_output_tokens=int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048")),
+        max_output_tokens=int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "4096")),
         max_retries=1,
         request_timeout=20
     )
@@ -79,7 +80,7 @@ def build_model(model=None):
 
 def build_agent(model=None):
     # Caps model per turn, so looping agent always stop
-    middleware = [ModelCallLimitMiddleware(run_limit=4)]
+    middleware = [ModelCallLimitMiddleware(run_limit=6)]
     if model is None:
         model = build_model()
         # Fallback to other Gemini model if the main one fails
@@ -87,7 +88,7 @@ def build_agent(model=None):
         middleware.append(ModelFallbackMiddleware(fallback_model))
     return create_agent(
         model=model,
-        tools=[read_input],
+        tools=[read_input, run_tests],
         system_prompt=SYSTEM_PROMPT,
         middleware=middleware
     )
