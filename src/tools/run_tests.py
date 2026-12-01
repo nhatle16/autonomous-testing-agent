@@ -7,7 +7,7 @@ from pathlib import Path
 IMAGE = "sandbox-pytest"
 # Keep only the last 4000 characters of pytest output, to avoid filling up the logs with long tracebacks
 PYTEST = (
-    "pytest -q -p no:cacheprovider -o asynciio_default_fixture_loop_scope=function"
+    "pytest -q -p no:cacheprovider -o asyncio_default_fixture_loop_scope=function"
     " 2>&1 | tail -c 4000"
 )
 TIMEOUT = 30    # seconds
