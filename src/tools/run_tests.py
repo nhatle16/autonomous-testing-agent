@@ -5,6 +5,10 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from langchain.tools import tool
+
+from src.tools.read_source import load_source
+
 IMAGE = "sandbox-pytest"
 # Keep only the last 4000 characters of pytest output, to avoid filling up the logs with long tracebacks
 PYTEST = (
@@ -89,3 +93,25 @@ def run_sandboxed(source: str, test_code: str) -> dict:
     
     error = _sandbox_error(result)
     return {"error": error} if error else _parse_result(result)
+
+
+@tool
+def run_tests(test_code: str, source: str | None = None, path: str | None = None) -> dict:
+    """Run a pytest draft against the code under test in an isolated sandbox.
+    
+    The code is saved as target.py, so the draft must import from it, as in `from target import my_function`.
+    
+    Args:
+        test_code (str): The complete pytest draft to run, including imports and test functions.
+        source (str | None, optional): The code under test, as exactly as given to read_input.
+        path (str | None, optional): The path to the code under test, as given to read_input.
+        
+    Returns:
+        dict: exit_code (0 all passed, 1 some failed, 2 could not be collected, 5 no tests
+        found), the passed, failed and errors counts, and the pytest output. If the tests
+        could not be run, an error dictionary instead.
+    """
+    try:
+        return run_sandboxed(load_source(source, path), test_code)
+    except ValueError as e:
+        return {"error": str(e)}
