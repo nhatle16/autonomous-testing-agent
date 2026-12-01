@@ -79,6 +79,21 @@ def read_source_code(source: str) -> list[dict] | dict[str, str]:
     results = [_describe_function(func, source) for func in functions]
     return results
 
+def load_source(text: str | None, path: str | None) -> str:
+    """Return text, or the contents of the file at path. Raises ValueError if it can't."""
+    if text is not None:
+        return text
+    if path is None:
+        raise ValueError("Provide text or path")
+    # The model picks the path, so only allow .py files inside the current folder (not .env)
+    file = Path(path).resolve()
+    if file.suffix != ".py" or not file.is_relative_to(Path.cwd().resolve()):
+        raise ValueError(f"Cannot read {path}: only .py files inside the current folder")
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"Cannot read {path}: {e}") from e
+
 @tool
 def read_input(text: str | None = None,
                 path: str | None = None) -> list[dict] | dict[str, str]:
@@ -93,18 +108,9 @@ def read_input(text: str | None = None,
         error dictionary if neither text nor path is provided, the file cannot be read,
         the source has a syntax error or contains no top-level functions.
     """
-    if text is not None:
-        source = text
-    elif path is not None:
-        # The model picks the path, so only allow .py files inside the current folder (not .env)
-        file = Path(path).resolve()
-        if file.suffix != ".py" or not file.is_relative_to(Path.cwd().resolve()):
-            return {"error": f"Cannot read {path}: only .py files inside the current folder"}
-        try:
-            source = Path(path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as e:
-            return {"error": f"Cannot read {path}: {e}"}
-    else:
-        return {"error": "Provide text or path"}
+    try:
+        source = load_source(text, path)
+    except ValueError as e:
+        return {"error": str(e)}
 
     return read_source_code(source)
