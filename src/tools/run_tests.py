@@ -1,3 +1,7 @@
+import subprocess
+import tempfile
+import uuid
+
 from pathlib import Path
 
 IMAGE = "sandbox-pytest"
@@ -6,6 +10,7 @@ PYTEST = (
     "pytest -q -p no:cacheprovider -o asynciio_default_fixture_loop_scope=function"
     " 2>&1 | tail -c 4000"
 )
+TIMEOUT = 30    # seconds
 
 def _docker_command(workdir: str, name: str) -> list[str]:
     """Build the docker command that runs pytest on the files in the workdir"""
@@ -20,7 +25,7 @@ def _docker_command(workdir: str, name: str) -> list[str]:
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",     # drop all capabilities, no new privileges
         "-v", f"{workdir}:/work:ro",                            # show the temporary workdir in the container at /work, read-only
         "--log-driver", "none",
-        IMAGE, "bash", "-o", "pipefail", "-c", PYTEST,
+        IMAGE, "bash", "-o", "pipefail", "-c", PYTEST,          # pipefail keeps pytest's exit code
     ]
 
 
@@ -28,3 +33,23 @@ def _write_tests(workdir: str, source: str, test_code: str) -> None:
     """Write the code under test and its test draft into workdir."""
     Path(workdir, "target.py").write_text(source, encoding="utf-8")
     Path(workdir, "test_target.py").write_text(test_code, encoding="utf-8")
+
+
+def run_sandboxed(source: str, test_code: str) -> subprocess.CompletedProcess:
+    """Run the test draft against the code under test."""
+    # Use a unique name for the container each run, so that we can kill it if it times out
+    name = f"pytest-sandbox-{uuid.uuid4().hex[:8]}"
+    with tempfile.TemporaryDirectory() as workdir:
+        _write_tests(workdir, source, test_code)        # write source and test code to workdir
+        try:
+            return subprocess.run(
+                _docker_command(workdir=workdir, name=name),
+                check=False, capture_output=True,
+                encoding="utf-8", errors="replace",timeout=TIMEOUT
+            )
+        except subprocess.TimeoutExpired:
+            # The timeout only stops the docker CLI, not the container itself. Kill the container if it is still running.
+            subprocess.run(
+                ["docker", "kill", name], check=False, capture_output=True, timeout=10
+            )
+            raise       # pass the error on
