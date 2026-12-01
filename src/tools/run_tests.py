@@ -96,14 +96,14 @@ def run_sandboxed(source: str, test_code: str) -> dict:
 
 
 @tool
-def run_tests(test_code: str, source: str | None = None, path: str | None = None) -> dict:
+def run_tests(test_code: str, text: str | None = None, path: str | None = None) -> dict:
     """Run a pytest draft against the code under test in an isolated sandbox.
     
     The code is saved as target.py, so the draft must import from it, as in `from target import my_function`.
     
     Args:
-        test_code (str): The complete pytest draft to run, including imports and test functions.
-        source (str | None, optional): The code under test, as exactly as given to read_input.
+        test_code (str): The complete pytest draft to run, including imports and test functions, without a Markdown fence.
+        text (str | None, optional): The code under test, as exactly as given to read_input.
         path (str | None, optional): The path to the code under test, as given to read_input.
         
     Returns:
@@ -112,6 +112,6 @@ def run_tests(test_code: str, source: str | None = None, path: str | None = None
         could not be run, an error dictionary instead.
     """
     try:
-        return run_sandboxed(load_source(source, path), test_code)
+        return run_sandboxed(load_source(text, path), test_code)
     except ValueError as e:
         return {"error": str(e)}
