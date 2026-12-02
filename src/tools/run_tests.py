@@ -10,10 +10,11 @@ from langchain.tools import tool
 from src.tools.read_source import load_source
 
 IMAGE = "sandbox-pytest"
+TEST_FILE = "test_draft.py"
 # Keep only the last 4000 characters of pytest output, to avoid filling up the logs with long tracebacks
 PYTEST = (
     "pytest -q -p no:cacheprovider -o asyncio_default_fixture_loop_scope=function"
-    " 2>&1 | tail -c 4000"
+    f" {TEST_FILE} 2>&1 | tail -c 4000"
 )
 TIMEOUT = 30    # seconds
 SUMMARY = re.compile(r" in \d+\.\d+s")                  # find the summaries of the test results, e.g. " in 0.12s"
@@ -36,10 +37,12 @@ def _docker_command(workdir: str, name: str) -> list[str]:
     ]
 
 
-def _write_tests(workdir: str, source: str, test_code: str) -> None:
+def _write_tests(workdir: str, source: str, test_code: str, module: str) -> None:
     """Write the code under test and its test draft into workdir."""
-    Path(workdir, "target.py").write_text(source, encoding="utf-8")
-    Path(workdir, "test_target.py").write_text(test_code, encoding="utf-8")
+    file = Path(workdir, module)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(source, encoding="utf-8")
+    Path(workdir, TEST_FILE).write_text(test_code, encoding="utf-8")
 
 
 def _sandbox_error(result: subprocess.CompletedProcess) -> str | None:
@@ -69,12 +72,12 @@ def _parse_result(result: subprocess.CompletedProcess) -> dict:
     }
 
 
-def run_sandboxed(source: str, test_code: str) -> dict:
+def run_sandboxed(source: str, test_code: str, module: str = "my_module.py") -> dict:
     """Run the test draft against the code under test. Returns the count and output, or {"error": ...}"""
     # Use a unique name for the container each run, so that we can kill it if it times out
     name = f"pytest-sandbox-{uuid.uuid4().hex[:8]}"
     with tempfile.TemporaryDirectory() as workdir:
-        _write_tests(workdir, source, test_code)        # write source and test code to workdir
+        _write_tests(workdir, source, test_code, module)        # write source and test code to workdir
         try:
             result = subprocess.run(
                 _docker_command(workdir=workdir, name=name),
@@ -99,7 +102,8 @@ def run_sandboxed(source: str, test_code: str) -> dict:
 def run_tests(test_code: str, text: str | None = None, path: str | None = None) -> dict:
     """Run a pytest draft against the code under test in an isolated sandbox.
     
-    The code is saved as target.py, so the draft must import from it, as in `from target import my_function`.
+    A file keeps its own path, so import from its real module. Pasted code is saved as
+    my_module.py, so import from my_module for pasted.
     
     Args:
         test_code (str): The complete pytest draft to run, including imports and test functions, without a Markdown fence.
@@ -112,6 +116,10 @@ def run_tests(test_code: str, text: str | None = None, path: str | None = None) 
         could not be run, an error dictionary instead.
     """
     try:
-        return run_sandboxed(load_source(text, path), test_code)
+        source = load_source(text, path)
+        module = "my_module.py"  # the code under test is saved as this file in the sandbox
+        if text is None:
+            module = str(Path(path).resolve().relative_to(Path.cwd().resolve()))
+        return run_sandboxed(source=source, test_code=test_code, module=module)
     except ValueError as e:
         return {"error": str(e)}
