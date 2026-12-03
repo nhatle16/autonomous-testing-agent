@@ -86,3 +86,77 @@ def test_run_tests_refuses_files_outside_the_folder(monkeypatch):
     result = run_tests.invoke({"test_code": DRAFT, "path": ".env"})
     assert "only .py files inside the current folder" in result["error"]
     assert calls == []  # nothing ran
+
+
+# The tests below start real containers. They are skipped without Docker or the image.
+def _docker_ready():
+    try:
+        inspect = subprocess.run(
+            ["docker", "image", "inspect", rt.IMAGE], check=False, capture_output=True, timeout=10
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+    return inspect.returncode == 0
+
+
+needs_docker = pytest.mark.skipif(not _docker_ready(), reason="needs Docker and the sandbox image")
+
+LIMITS = """\
+import os
+import socket
+import time
+
+import pytest
+
+from my_module import add
+
+
+def test_add():
+    assert add(1, 2) == 3
+
+
+def test_not_root():
+    assert os.getuid() == 1000
+
+
+def test_no_network():
+    with pytest.raises(OSError):
+        socket.create_connection(("1.1.1.1", 53), timeout=5)
+
+
+def test_work_is_read_only():
+    with pytest.raises(OSError):
+        open("/work/x", "w")
+
+
+def test_tmp_is_writable(tmp_path):
+    (tmp_path / "x").write_text("ok")
+
+
+def test_process_limit():
+    pids = []
+    try:
+        with pytest.raises(BlockingIOError):
+            for _ in range(200):
+                pid = os.fork()
+                if pid == 0:
+                    time.sleep(5)
+                    os._exit(0)
+                pids.append(pid)
+    finally:
+        for pid in pids:
+            os.kill(pid, 9)
+"""
+
+
+@needs_docker
+def test_sandbox_enforces_its_limits():
+    result = run_tests.invoke({"test_code": LIMITS, "text": SOURCE})
+    assert (result.get("passed"), result.get("failed")) == (6, 0), result
+
+
+@needs_docker
+def test_sandbox_runs_a_file_with_its_real_import():
+    draft = "from src.samples.sample2 import divide\n\ndef test_divide():\n    assert divide(6, 3) == 2\n"
+    result = run_tests.invoke({"test_code": draft, "path": "src/samples/sample2.py"})
+    assert result.get("passed") == 1, result
