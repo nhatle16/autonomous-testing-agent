@@ -160,3 +160,22 @@ def test_sandbox_runs_a_file_with_its_real_import():
     draft = "from src.samples.sample2 import divide\n\ndef test_divide():\n    assert divide(6, 3) == 2\n"
     result = run_tests.invoke({"test_code": draft, "path": "src/samples/sample2.py"})
     assert result.get("passed") == 1, result
+
+
+@needs_docker
+def test_sandbox_kills_a_draft_over_the_memory_limit():
+    draft = "def test_memory():\n    bytearray(b'x' * 600 * 1024 * 1024)\n"
+    result = run_tests.invoke({"test_code": draft, "text": SOURCE})
+    assert "killed" in result["error"]
+
+
+@needs_docker
+def test_sandbox_stops_a_draft_that_hangs(monkeypatch):
+    monkeypatch.setattr(rt, "TIMEOUT", 3)
+    result = run_tests.invoke({"test_code": "def test_hang():\n    while True:\n        pass\n", "text": SOURCE})
+    assert "longer than 3 seconds" in result["error"]
+    left = subprocess.run(
+        ["docker", "ps", "-aq", "--filter", "name=pytest-sandbox-"],
+        check=False, capture_output=True, text=True,
+    )
+    assert left.stdout == ""  # the container was killed
